@@ -1,39 +1,28 @@
 document.addEventListener('DOMContentLoaded', () => {
-  let headerContentWidth, $nav
   let mobileSidebarOpen = false
-
-  const adjustMenu = init => {
-    const getAllWidth = ele => Array.from(ele).reduce((width, i) => width + i.offsetWidth, 0)
-
-    if (init) {
-      const blogInfoWidth = getAllWidth(document.querySelector('#blog-info > a').children)
-      const menusWidth = getAllWidth(document.getElementById('menus').children)
-      headerContentWidth = blogInfoWidth + menusWidth
-      $nav = document.getElementById('nav')
-    }
-
-    const hideMenuIndex = window.innerWidth <= 768
-    $nav.classList.toggle('hide-menu', hideMenuIndex)
-  }
-
-  // 初始化header
-  const initAdjust = () => {
-    adjustMenu(true)
-    $nav.classList.add('show')
-  }
+  const sidebar = document.getElementById('sidebar-menus')
 
   // sidebar menus
   const sidebarFn = {
     open: () => {
+      if (!sidebar || mobileSidebarOpen) return
       btf.overflowPaddingR.add()
       btf.animateIn(document.getElementById('menu-mask'), 'to_show 0.5s')
-      document.getElementById('sidebar-menus').classList.add('open')
+      sidebar.inert = false
+      sidebar.classList.add('open')
+      document.getElementById('toggle-menu')?.setAttribute('aria-expanded', 'true')
       mobileSidebarOpen = true
+      sidebar.querySelector('a')?.focus({ preventScroll: true })
     },
-    close: () => {
+    close: (returnFocus = true) => {
+      if (!mobileSidebarOpen) return
+      const toggle = document.getElementById('toggle-menu')
+      toggle?.setAttribute('aria-expanded', 'false')
+      if (returnFocus && toggle?.offsetWidth) toggle.focus()
       btf.overflowPaddingR.remove()
       btf.animateOut(document.getElementById('menu-mask'), 'to_hide 0.5s')
-      document.getElementById('sidebar-menus').classList.remove('open')
+      sidebar.classList.remove('open')
+      sidebar.inert = true
       mobileSidebarOpen = false
     }
   }
@@ -202,7 +191,8 @@ document.addEventListener('DOMContentLoaded', () => {
    */
   const addPhotoFigcaption = () => {
     if (!GLOBAL_CONFIG.isPhotoFigcaption) return
-    document.querySelectorAll('#article-container img').forEach(item => {
+    document.querySelectorAll('#article-container img:not(.no-lightbox)').forEach(item => {
+      if (item.closest('.resume-content h3')) return
       const altValue = item.title || item.alt
       if (!altValue) return
       const ele = document.createElement('div')
@@ -216,7 +206,9 @@ document.addEventListener('DOMContentLoaded', () => {
    * Lightbox
    */
   const runLightbox = () => {
-    btf.loadLightbox(document.querySelectorAll('#article-container img:not(.no-lightbox)'))
+    const lightboxTargets = Array.from(document.querySelectorAll('#article-container img:not(.no-lightbox)'))
+      .filter(item => !item.closest('.resume-content h3'))
+    btf.loadLightbox(lightboxTargets)
   }
 
   /**
@@ -863,9 +855,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const unRefreshFn = () => {
     window.addEventListener('resize', () => {
-      adjustMenu(false)
-      mobileSidebarOpen && btf.isHidden(document.getElementById('toggle-menu')) && sidebarFn.close()
+      if (mobileSidebarOpen && btf.isHidden(document.getElementById('toggle-menu'))) sidebarFn.close(false)
     })
+    document.addEventListener('keydown', event => {
+      if (mobileSidebarOpen && event.key === 'Escape') sidebarFn.close()
+    })
+    btf.addGlobalFn('pjaxSend', () => sidebarFn.close(false), 'mobileSidebar')
 
     const menuMask = document.getElementById('menu-mask')
     menuMask && menuMask.addEventListener('click', () => { sidebarFn.close() })
@@ -894,7 +889,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const refreshFn = () => {
-    initAdjust()
     justifiedIndexPostUI()
 
     if (GLOBAL_CONFIG_SITE.pageType === 'post') {

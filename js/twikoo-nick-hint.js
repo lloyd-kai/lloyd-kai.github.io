@@ -1,35 +1,48 @@
-document.addEventListener('DOMContentLoaded', function () {
-  const hints = {
-    nick: '输入QQ号会自动获取昵称和头像',
-    mail: '收到回复将会发送到您的邮箱',
-    link: '可以通过昵称访问您的网站'
-  };
+(() => {
+  const hints = [
+    ['nick', '输入 QQ 号自动获取头像'],
+    ['mail', '回复将发送到此邮箱'],
+    ['link', '读者可以通过昵称访问你的网站']
+  ]
+  let observer
+  let timeout
+  let host
 
-  const selectors = {
-    nick: '#twikoo input[name="nick"], #twikoo .tk-meta-input:nth-child(1) input',
-    mail: '#twikoo input[name="mail"], #twikoo .tk-meta-input:nth-child(2) input',
-    link: '#twikoo input[name="link"], #twikoo .tk-meta-input:nth-child(3) input'
-  };
+  function disconnect () {
+    observer?.disconnect()
+    clearTimeout(timeout)
+    observer = null
+    host = null
+  }
 
-  const setMetaPlaceholders = function () {
-    let count = 0;
+  function init () {
+    const container = document.getElementById('twikoo-wrap')
+    if (!container) return
+    const setPlaceholders = () => hints.map(([field, hint], index) => {
+      const input = container.querySelector('input[name="' + field + '"], .tk-meta-input:nth-child(' + (index + 1) + ') input')
+      if (!input) return false
+      input.placeholder = hint
+      return true
+    }).every(Boolean)
 
-    ['nick', 'mail', 'link'].forEach(function (key) {
-      const input = document.querySelector(selectors[key]);
-      if (!input) return;
-      input.setAttribute('placeholder', hints[key]);
-      count += 1;
-    });
+    if (setPlaceholders()) {
+      disconnect()
+      return
+    }
+    if (host === container) return
 
-    return count === 3;
-  };
+    disconnect()
+    host = container
+    observer = new MutationObserver(() => {
+      if (setPlaceholders()) disconnect()
+    })
+    observer.observe(container, { childList: true, subtree: true })
+    timeout = setTimeout(disconnect, 10000)
+  }
 
-  if (setMetaPlaceholders()) return;
-
-  const host = document.querySelector('#twikoo-wrap') || document.body;
-  const observer = new MutationObserver(function () {
-    if (setMetaPlaceholders()) observer.disconnect();
-  });
-
-  observer.observe(host, { childList: true, subtree: true });
-});
+  document.addEventListener('DOMContentLoaded', init)
+  document.addEventListener('pjax:complete', init)
+  document.addEventListener('pjax:success', init)
+  document.addEventListener('twikoo:ready', init)
+  document.addEventListener('pjax:send', disconnect)
+})()

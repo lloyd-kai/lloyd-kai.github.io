@@ -171,16 +171,19 @@ class LocalSearch {
   }
 
   fetchData () {
+    if (this.isfetched || this.loading) return
     const isXml = !this.path.endsWith('json')
-    fetch(this.path)
-      .then(response => response.text())
+    this.loading = fetch(this.path)
+      .then(response => {
+        if (!response.ok) throw new Error('Search index unavailable')
+        return response.text()
+      })
       .then(res => {
         // Get the contents from search data
-        this.isfetched = true
         this.datas = isXml
           ? [...new DOMParser().parseFromString(res, 'text/xml').querySelectorAll('entry')].map(element => ({
               title: element.querySelector('title').textContent,
-              content: element.querySelector('content').textContent,
+              content: element.querySelector('content')?.textContent,
               url: element.querySelector('url').textContent
             }))
           : JSON.parse(res)
@@ -191,9 +194,12 @@ class LocalSearch {
           data.url = decodeURIComponent(data.url).replace(/\/{2,}/g, '/')
           return data
         })
+        this.isfetched = true
         // Remove loading animation
         window.dispatchEvent(new Event('search:loaded'))
       })
+      .catch(() => window.dispatchEvent(new Event('search:error')))
+      .finally(() => { this.loading = null })
   }
 
   // Highlight by wrapping node in mark elements with the given class name
@@ -289,7 +295,8 @@ window.addEventListener('load', () => {
     $loadingStatus.textContent = ''
   }
 
-  let loadFlag = false
+  let isOpen = false
+  let previousFocus
   const $searchMask = document.getElementById('search-mask')
   const $searchDialog = document.querySelector('#local-search .search-dialog')
 
@@ -301,32 +308,27 @@ window.addEventListener('load', () => {
   }
 
   const openSearch = () => {
+    if (isOpen) return
+    isOpen = true
+    previousFocus = document.activeElement
     btf.overflowPaddingR.add()
     btf.animateIn($searchMask, 'to_show 0.5s')
     btf.animateIn($searchDialog, 'titleScale 0.5s')
-    setTimeout(() => { input.focus() }, 300)
-    if (!loadFlag) {
-      !localSearch.isfetched && localSearch.fetchData()
-      input.addEventListener('input', inputEventFunction)
-      loadFlag = true
-    }
-    // shortcut: ESC
-    document.addEventListener('keydown', function f (event) {
-      if (event.code === 'Escape') {
-        closeSearch()
-        document.removeEventListener('keydown', f)
-      }
-    })
-
+    const focusTarget = input.offsetWidth ? input : $searchDialog.querySelector('.search-close-button')
+    focusTarget.focus()
+    localSearch.fetchData()
     fixSafariHeight()
     window.addEventListener('resize', fixSafariHeight)
   }
 
-  const closeSearch = () => {
+  const closeSearch = (restoreFocus = true) => {
+    if (!isOpen) return
+    isOpen = false
     btf.overflowPaddingR.remove()
     btf.animateOut($searchDialog, 'search_close .5s')
     btf.animateOut($searchMask, 'to_hide 0.5s')
     window.removeEventListener('resize', fixSafariHeight)
+    if (restoreFocus && previousFocus?.isConnected) previousFocus.focus()
   }
 
   const searchClickFn = () => {
@@ -334,18 +336,46 @@ window.addEventListener('load', () => {
   }
 
   const searchFnOnce = () => {
+    input.addEventListener('input', inputEventFunction)
     document.querySelector('#local-search .search-close-button').addEventListener('click', closeSearch)
     $searchMask.addEventListener('click', closeSearch)
     if (GLOBAL_CONFIG.localSearch.preload) {
       localSearch.fetchData()
     }
     localSearch.highlightSearchWords(document.getElementById('article-container'))
+    document.addEventListener('keydown', event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        openSearch()
+      } else if (isOpen && event.key === 'Escape') {
+        event.preventDefault()
+        closeSearch()
+      } else if (isOpen && event.key === 'Tab') {
+        const focusable = [...$searchDialog.querySelectorAll('button, input, a[href]')].filter(node => node.getClientRects().length)
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last?.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first?.focus()
+        }
+      }
+    })
   }
 
   window.addEventListener('search:loaded', () => {
     const $loadDataItem = document.getElementById('loading-database')
     $loadDataItem.nextElementSibling.style.display = 'block'
     $loadDataItem.remove()
+    if (isOpen) input.focus()
+    if (input.value) inputEventFunction()
+  })
+
+  window.addEventListener('search:error', () => {
+    const loading = document.getElementById('loading-database')
+    if (loading) loading.textContent = '搜索索引暂不可用，请关闭后重试。'
   })
 
   searchClickFn()
@@ -353,7 +383,7 @@ window.addEventListener('load', () => {
 
   // pjax
   window.addEventListener('pjax:complete', () => {
-    !btf.isHidden($searchMask) && closeSearch()
+    closeSearch(false)
     localSearch.highlightSearchWords(document.getElementById('article-container'))
     searchClickFn()
   })

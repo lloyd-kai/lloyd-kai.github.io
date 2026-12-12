@@ -1,105 +1,87 @@
-if ((navigator.userAgent.match(/(phone|pad|pod|iPhone|iPod|ios|iPad|Android|Mobile|BlackBerry|IEMobile|MQQBrowser|JUC|Fennec|wOSBrowser|BrowserNG|WebOS|Symbian|Windows Phone)/i))) {
-  // 移动端不显示
-} else {
-  // document.write('<canvas id="snow" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:-2;pointer-events:none"></canvas>');
+(() => {
+  function init () {
+    const canvas = document.getElementById('snow')
+    const context = canvas?.getContext('2d')
+    if (!context) return
 
-  window && (() => {
-    let e = {
-      flakeCount: 50, // 雪花数目
-      minDist: 150,   // 最小距离
-      color: "255, 255, 255", // 雪花颜色
-      size: 1.5,  // 雪花大小
-      speed: .5,  // 雪花速度
-      opacity: .7,    // 雪花透明度
-      stepsize: .5    // 步距
-    };
-    const t = window.requestAnimationFrame || window.mozRequestAnimationFrame || window.webkitRequestAnimationFrame || window.msRequestAnimationFrame || function (e) {
-      window.setTimeout(e, 1e3 / 60)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const coarsePointer = window.matchMedia('(pointer: coarse)')
+    let width = 0
+    let height = 0
+    let pointer
+    let flakes = []
+    let frame = null
+    let lastDraw = 0
+
+    function reset (flake, randomHeight = false) {
+      flake.x = Math.random() * width
+      flake.y = randomHeight ? Math.random() * height : -6
+      flake.size = 0.65 + Math.random() * 1.45
+      flake.speed = 0.55 + Math.random() * 0.8
+      flake.alpha = 0.25 + Math.random() * 0.45
+      flake.phase = Math.random() * Math.PI * 2
+      flake.drift = 0
+      return flake
     }
-      ;
-    window.requestAnimationFrame = t;
-    const i = document.getElementById("snow"),
-      n = i.getContext("2d"),
-      o = e.flakeCount;
-    let a = -100,
-      d = -100,
-      s = [];
-    i.width = window.innerWidth,
-      i.height = window.innerHeight;
-    const h = () => {
-      n.clearRect(0, 0, i.width, i.height);
-      const r = e.minDist;
-      for (let t = 0; t < o; t++) {
-        let o = s[t];
-        const h = a,
-          w = d,
-          m = o.x,
-          c = o.y,
-          p = Math.sqrt((h - m) * (h - m) + (w - c) * (w - c));
-        if (p < r) {
-          const e = (h - m) / p,
-            t = (w - c) / p,
-            i = r / (p * p) / 2;
-          o.velX -= i * e,
-            o.velY -= i * t
-        } else
-          o.velX *= .98,
-            o.velY < o.speed && o.speed - o.velY > .01 && (o.velY += .01 * (o.speed - o.velY)),
-            o.velX += Math.cos(o.step += .05) * o.stepSize;
-        n.fillStyle = "rgba(" + e.color + ", " + o.opacity + ")",
-          o.y += o.velY,
-          o.x += o.velX,
-          (o.y >= i.height || o.y <= 0) && l(o),
-          (o.x >= i.width || o.x <= 0) && l(o),
-          n.beginPath(),
-          n.arc(o.x, o.y, o.size, 0, 2 * Math.PI),
-          n.fill()
-      }
-      t(h)
+
+    function resize () {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2)
+      width = window.innerWidth
+      height = window.innerHeight
+      canvas.width = Math.round(width * ratio)
+      canvas.height = Math.round(height * ratio)
+      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      flakes = Array.from({ length: 40 }, () => reset({}, true))
     }
-      , l = e => {
-        e.x = Math.floor(Math.random() * i.width),
-          e.y = 0,
-          e.size = 3 * Math.random() + 2,
-          e.speed = 1 * Math.random() + .5,
-          e.velY = e.speed,
-          e.velX = 0,
-          e.opacity = .5 * Math.random() + .3
-      }
-      ;
-    document.addEventListener("mousemove", (e => {
-      a = e.clientX,
-        d = e.clientY
-    }
-    )),
-      window.addEventListener("resize", (() => {
-        i.width = window.innerWidth,
-          i.height = window.innerHeight
-      }
-      )),
-      (() => {
-        for (let t = 0; t < o; t++) {
-          const t = Math.floor(Math.random() * i.width)
-            , n = Math.floor(Math.random() * i.height)
-            , o = 3 * Math.random() + e.size
-            , a = 1 * Math.random() + e.speed
-            , d = .5 * Math.random() + e.opacity;
-          s.push({
-            speed: a,
-            velX: 0,
-            velY: a,
-            x: t,
-            y: n,
-            size: o,
-            stepSize: Math.random() / 30 * e.stepsize,
-            step: 0,
-            angle: 180,
-            opacity: d
-          })
+
+    function draw (timestamp) {
+      frame = requestAnimationFrame(draw)
+      if (timestamp - lastDraw < 30) return
+      lastDraw = timestamp
+      context.clearRect(0, 0, width, height)
+      for (const flake of flakes) {
+        if (pointer) {
+          const dx = flake.x - pointer.x
+          const dy = flake.y - pointer.y
+          const distance = Math.hypot(dx, dy)
+          if (distance > 0 && distance < 100) {
+            flake.drift += (dx / distance) * (1 - distance / 100) * 0.32
+          }
         }
-        h()
+        flake.drift *= 0.96
+        flake.phase += 0.04
+        flake.x += Math.cos(flake.phase) * 0.35 + flake.drift
+        flake.y += flake.speed
+        if (flake.y > height + 6 || flake.x < -6 || flake.x > width + 6) reset(flake)
+        context.fillStyle = 'rgba(255,255,255,' + flake.alpha + ')'
+        context.beginPath()
+        context.arc(flake.x, flake.y, flake.size, 0, Math.PI * 2)
+        context.fill()
       }
-      )()
+    }
+
+    function syncAnimation () {
+      const paused = document.hidden || document.documentElement.dataset.theme === 'dark' || reducedMotion.matches || coarsePointer.matches
+      if (paused && frame !== null) {
+        cancelAnimationFrame(frame)
+        frame = null
+        context.clearRect(0, 0, width, height)
+      } else if (!paused && frame === null) {
+        frame = requestAnimationFrame(draw)
+      }
+    }
+
+    window.addEventListener('resize', resize, { passive: true })
+    window.addEventListener('pointermove', event => { pointer = { x: event.clientX, y: event.clientY } }, { passive: true })
+    document.documentElement.addEventListener('pointerleave', () => { pointer = null })
+    document.addEventListener('visibilitychange', syncAnimation)
+    reducedMotion.addEventListener('change', syncAnimation)
+    coarsePointer.addEventListener('change', syncAnimation)
+    new MutationObserver(syncAnimation).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    resize()
+    syncAnimation()
   }
-  )();
-}
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true })
+  else init()
+})()

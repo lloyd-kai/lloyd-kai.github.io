@@ -1,102 +1,120 @@
-(function () {
-  const cards = Array.from(document.querySelectorAll('[data-friend-link]'))
-  if (!cards.length) return
+(() => {
+  const cachePrefix = 'friend-link-meta:v2:'
+  const cacheMaxAge = 7 * 24 * 60 * 60 * 1000
+  const retryDelay = 60 * 1000
+  const pending = new Map()
+  const lastFailure = new Map()
+  const initialized = new WeakSet()
+  const avatarSelector = '.flink-item-icon img, .ft-friend-avatar, .link-card__avatar'
 
-  const cachePrefix = 'friend-link-meta:'
-  const cacheMaxAge = 1000 * 60 * 60 * 24 * 7
-
-  const getHost = (link) => {
+  function httpUrl (value) {
     try {
-      return new URL(link).hostname.replace(/^www\./i, '')
-    } catch (err) {
-      return ''
+      const url = new URL(value)
+      return /^https?:$/.test(url.protocol) ? url : null
+    } catch {
+      return null
     }
   }
 
-  const getFallbackName = (link) => {
-    const host = getHost(link)
-    if (!host) return 'Friend'
-    return (host.split('.')[0] || host).replace(/[-_]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
-  }
-
-  const getFallbackAvatar = (link) => {
-    const host = getHost(link)
-    return host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128` : ''
-  }
-
-  const readCache = (link) => {
+  function readCache (link) {
     try {
       const cached = JSON.parse(localStorage.getItem(cachePrefix + link) || 'null')
       if (cached && Date.now() - cached.time < cacheMaxAge) return cached.data
-    } catch (err) {}
+    } catch {}
     return null
   }
 
-  const writeCache = (link, data) => {
-    try {
-      localStorage.setItem(cachePrefix + link, JSON.stringify({ time: Date.now(), data }))
-    } catch (err) {}
+  function applyMeta (card, meta) {
+    const fields = [
+      ['autoName', '.flink-item-name, .ft-friend-name, .link-card__name', meta.name],
+      ['autoDescr', '.flink-item-desc, .ft-friend-desc, .link-card__desc', meta.descr]
+    ]
+    for (const [flag, selector, value] of fields) {
+      if (card.dataset[flag] !== 'true' || !value) continue
+      card.querySelectorAll(selector).forEach(element => {
+        element.textContent = value
+        element.title = value
+      })
+    }
+
+    if (card.dataset.autoAvatar === 'true' && meta.avatar) {
+      card.querySelectorAll(avatarSelector).forEach(img => {
+        img.dataset.metaAvatar = meta.avatar
+        img.src = meta.avatar
+      })
+    }
   }
 
-  const setText = (card, selector, value) => {
-    if (!value) return
-    card.querySelectorAll(selector).forEach(ele => {
-      ele.textContent = value
-      ele.setAttribute('title', value)
-    })
-  }
-
-  const setAvatar = (card, value) => {
-    if (!value) return
-    card.querySelectorAll('.flink-item-icon img, .ft-friend-avatar, .link-card__avatar').forEach(img => {
-      img.src = value
-    })
-  }
-
-  const applyMeta = (link, meta) => {
-    cards.filter(card => card.dataset.friendLink === link).forEach(card => {
-      if (card.dataset.autoName === 'true') setText(card, '.flink-item-name, .ft-friend-name, .link-card__name', meta.name)
-      if (card.dataset.autoDescr === 'true') setText(card, '.flink-item-desc, .ft-friend-desc, .link-card__desc', meta.descr)
-      if (card.dataset.autoAvatar === 'true') setAvatar(card, meta.avatar)
-    })
-  }
-
-  const fetchMeta = async (link) => {
+  function fetchMeta (link) {
     const cached = readCache(link)
-    if (cached) return cached
+    if (cached) return Promise.resolve(cached)
+    if (pending.has(link)) return pending.get(link)
+    if (Date.now() - (lastFailure.get(link) || 0) < retryDelay) return Promise.resolve(null)
 
-    const fallback = {
-      name: getFallbackName(link),
-      descr: getHost(link) ? `来自 ${getHost(link)} 的朋友` : '一位正在路上的朋友',
-      avatar: getFallbackAvatar(link)
-    }
-
-    try {
-      const response = await fetch(`https://api.microlink.io/?url=${encodeURIComponent(link)}`)
-      if (!response.ok) throw new Error('metadata request failed')
-      const payload = await response.json()
-      const data = payload && payload.data ? payload.data : {}
-      const meta = {
-        name: data.title || fallback.name,
-        descr: data.description || fallback.descr,
-        avatar: (data.logo && data.logo.url) || (data.image && data.image.url) || fallback.avatar
-      }
-      writeCache(link, meta)
-      return meta
-    } catch (err) {
-      writeCache(link, fallback)
-      return fallback
-    }
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 6000)
+    const request = fetch('https://api.microlink.io/?url=' + encodeURIComponent(link), { signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('Friend metadata unavailable')
+        return response.json()
+      })
+      .then(payload => {
+        const data = payload.data || {}
+        const meta = {
+          name: data.title,
+          descr: data.description,
+          avatar: httpUrl(data.logo?.url || data.image?.url)?.href
+        }
+        if (meta.name || meta.descr || meta.avatar) {
+          try {
+            localStorage.setItem(cachePrefix + link, JSON.stringify({ time: Date.now(), data: meta }))
+          } catch {}
+        } else {
+          lastFailure.set(link, Date.now())
+        }
+        return meta
+      })
+      .catch(() => {
+        lastFailure.set(link, Date.now())
+        return null
+      })
+      .finally(() => {
+        clearTimeout(timeout)
+        pending.delete(link)
+      })
+    pending.set(link, request)
+    return request
   }
 
-  const links = [...new Set(cards.map(card => card.dataset.friendLink).filter(Boolean))]
-  links.forEach(link => {
-    const needsAuto = cards.some(card => card.dataset.friendLink === link && (
-      card.dataset.autoName === 'true' ||
-      card.dataset.autoDescr === 'true' ||
-      card.dataset.autoAvatar === 'true'
-    ))
+  function init () {
+    document.querySelectorAll('[data-friend-link]').forEach(card => {
+      if (initialized.has(card)) return
+      initialized.add(card)
+      const url = httpUrl(card.dataset.friendLink)
+      if (!url) return
+      const favicon = new URL('/favicon.ico', url).href
+      card.querySelectorAll(avatarSelector).forEach(img => {
+        const fallback = new URL(img.dataset.avatarFallback || '/img/friend_404.gif', location.href).href
+        img.onerror = () => {
+          if (img.src === fallback) return
+          if (img.src === img.dataset.metaAvatar) {
+            lastFailure.set(url.href, Date.now())
+            try {
+              localStorage.removeItem(cachePrefix + url.href)
+            } catch {}
+            delete img.dataset.metaAvatar
+          }
+          img.src = card.dataset.autoAvatar === 'true' && img.src !== favicon ? favicon : fallback
+        }
+      })
+      if (!['autoName', 'autoDescr', 'autoAvatar'].some(flag => card.dataset[flag] === 'true')) return
+      fetchMeta(url.href).then(meta => {
+        if (meta && card.isConnected) applyMeta(card, meta)
+      })
+    })
+  }
 
-    if (needsAuto) fetchMeta(link).then(meta => applyMeta(link, meta))
-  })
+  document.addEventListener('DOMContentLoaded', init)
+  document.addEventListener('pjax:complete', init)
+  document.addEventListener('pjax:success', init)
 })()
