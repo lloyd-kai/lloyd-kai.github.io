@@ -7485,18 +7485,27 @@ figure.highlight pre .javascript .function {
   margin: 0 0 0.8em;
   padding: 6px 0 16px;
 }
-.katex-display {
-  overflow: auto hidden;
-  padding: 5px;
-}
-.katex-display .katex-show {
-  display: block;
-}
 .katex {
   display: none;
 }
 .katex.katex-show {
   display: inline;
+}
+.katex-mathml {
+  position: absolute;
+  overflow: hidden;
+  clip: rect(1px, 1px, 1px, 1px);
+  padding: 0;
+  width: 1px;
+  height: 1px;
+  border: 0;
+}
+.katex-display {
+  overflow: auto hidden;
+  padding: 5px;
+}
+.katex-display .katex.katex-show {
+  display: block;
 }
 mjx-container {
   overflow-x: auto;

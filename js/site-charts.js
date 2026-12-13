@@ -85,8 +85,8 @@
             right: small ? 18 : 20,
             itemStyle: { color: subtle, borderColor: border },
             splitLine: { lineStyle: { color: border, width: 1 } },
-            monthLabel: { nameMap: 'cn', color: secondary, fontSize: 10 },
-            dayLabel: { nameMap: 'cn', color: secondary, firstDay: 1, fontSize: 10 },
+            monthLabel: { nameMap: 'ZH', color: secondary, fontSize: 10 },
+            dayLabel: { nameMap: 'ZH', color: secondary, firstDay: 1, fontSize: 10 },
             yearLabel: { show: false }
           },
           series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: data.days }]
@@ -108,7 +108,7 @@
           tooltip: { ...base.tooltip, trigger: 'axis' },
           xAxis: { ...axis, type: 'value', minInterval: 1, interval: intervals.tags || undefined },
           yAxis: { ...axis, type: 'category', data: tags.map(tag => tag.name) },
-          series: [{ type: 'bar', name: '文章', data: tags.map(tag => tag.value), barMaxWidth: 14, itemStyle: { color: sky, barBorderRadius: [0, 5, 5, 0] } }]
+          series: [{ type: 'bar', name: '文章', data: tags.map(tag => tag.value), barMaxWidth: 14, itemStyle: { color: sky, borderRadius: [0, 5, 5, 0] } }]
         }
       }
       case 'categories':
@@ -132,7 +132,7 @@
           radar: {
             radius: small ? '55%' : '61%',
             indicator: categories.map(category => ({ name: shorten(category.name, small ? 6 : 12), max })),
-            name: { textStyle: { color: secondary, fontSize: 11 } },
+            axisName: { color: secondary, fontSize: 11 },
             axisLine: { lineStyle: { color: border } },
             splitLine: { lineStyle: { color: border } },
             splitArea: { areaStyle: { color: ['transparent', subtle] } }
